@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LL Library preview</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#9cc9f5;font:13px -apple-system,"Segoe UI",sans-serif;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
+#msg{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;pointer-events:none}
+</style>
+</head>
+<body>
+<video id="v" controls autoplay muted loop playsinline></video>
+<div id="msg">Loading preview…</div>
+<script>
+var p = new URLSearchParams(location.hash.slice(1));
+var id = p.get("id"), t = p.get("t");
+var v = document.getElementById("v"), msg = document.getElementById("msg");
+var API = "https://www.googleapis.com/drive/v3/files/";
+function say(s) { msg.textContent = s || ""; }
+v.addEventListener("playing", function () { say(""); });
+v.addEventListener("canplay", function () { say(""); });
+v.addEventListener("waiting", function () { say("Buffering…"); });
+var mode = "";
+v.addEventListener("error", function () {
+  if (mode === "stream") { blob().catch(function (e) { say("This clip can't play here (" + e.message + ")."); }); }
+  else say("This clip's format can't play here. Use Open in browser.");
+});
+// Streaming: the service worker adds the Drive sign-in header to each range request.
+function stream() {
+  if (!("serviceWorker" in navigator)) return Promise.reject(new Error("no service worker"));
+  return navigator.serviceWorker.register("sw.js").then(function () { return navigator.serviceWorker.ready; }).then(function () {
+    if (navigator.serviceWorker.controller) return;
+    return new Promise(function (r) { navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }); setTimeout(r, 3000); });
+  }).then(function () {
+    if (!navigator.serviceWorker.controller) throw new Error("service worker not ready");
+    mode = "stream";
+    v.src = "stream?id=" + encodeURIComponent(id) + "&t=" + encodeURIComponent(t);
+  });
+}
+// Fallback: load the clip into memory only (nothing is written to disk).
+function blob() {
+  mode = "blob";
+  say("Loading preview…");
+  return fetch(API + encodeURIComponent(id) + "?alt=media&supportsAllDrives=true", { headers: { Authorization: "Bearer " + t } })
+    .then(function (r) { if (!r.ok) throw new Error("Drive " + r.status); return r.blob(); })
+    .then(function (b) { v.src = URL.createObjectURL(b); });
+}
+if (!id || !t) say("Nothing to play.");
+else stream().catch(function () { return blob(); }).catch(function (e) { say("Couldn't load this clip (" + e.message + ")."); });
+</script>
+</body>
+</html>
